@@ -1,0 +1,35 @@
+{
+  "manifest_version": 3,
+  "name": "MoDa & Kobo Data Batch Updater",
+  "version": "1.0.0",
+  "description": "تحديث ومزامنة بيانات استبيانات MoDa / KoboToolbox من ملف إكسل مع المعاينة والمطابقة الذكية",
+  "author": "Antigravity",
+  "permissions": [
+    "activeTab",
+    "storage"
+  ],
+  "host_permissions": [
+    "https://moda.wfp.org/*",
+    "https://*.kobotoolbox.org/*"
+  ],
+  "content_scripts": [
+    {
+      "matches": [
+        "https://moda.wfp.org/*",
+        "https://*.kobotoolbox.org/*"
+      ],
+      "js": [
+        "xlsx.full.min.js",
+        "content.js"
+      ],
+      "css": [
+        "style.css"
+      ],
+      "run_at": "document_idle"
+    }
+  ],
+  "icons": {
+    "48": "icon.png",
+    "128": "icon.png"
+  }
+}
