@@ -7,31 +7,27 @@
 (function () {
   'use strict';
 
-  if (window.__MODA_UPDATER_LOADED__) return;
-  window.__MODA_UPDATER_LOADED__ = true;
-
-  console.log('🚀 MoDa Data Batch Updater (MoDa Live vs Final version) loaded.');
+  console.log('🚀 MoDa Data Batch Updater v1.2.0 loaded.');
 
   // Global State
   let detectedAssetUid = '';
-  let liveInterceptedUid = '';
+  let interceptedDataUrl = '';
   let loadedWorkbook = null;
   let parsedDiffs = [];
   let isUpdating = false;
   let abortRequested = false;
 
-  // Intercept network requests to capture Asset UID automatically
+  // 1. Intercept network requests to capture the exact API URL used by MoDa table
   const origFetch = window.fetch;
   window.fetch = async function (...args) {
     try {
       const url = typeof args[0] === 'string' ? args[0] : (args[0] && args[0].url ? args[0].url : '');
-      const m = url.match(/\/api\/v2\/assets\/([a-zA-Z0-9_-]+)/);
-      if (m && m[1] && m[1] !== 'undefined') {
-        liveInterceptedUid = m[1];
-        if (!detectedAssetUid) {
+      if (url.includes('/api/v2/assets/') || url.includes('/data/')) {
+        const m = url.match(/\/api\/v2\/assets\/([a-zA-Z0-9_-]+)/);
+        if (m && m[1]) {
           detectedAssetUid = m[1];
-          const input = document.getElementById('moda-asset-uid-input');
-          if (input) input.value = detectedAssetUid;
+          interceptedDataUrl = url;
+          updateStatusBanner(`🟢 تم الاتصال بسيرفر MoDa تلقائياً (المعرف: ${detectedAssetUid})`, true);
         }
       }
     } catch (e) {}
@@ -47,41 +43,56 @@
     return '';
   }
 
-  // Utility: Auto-detect Asset UID from URL, Intercept, or API
-  async function detectAssetUid() {
-    if (liveInterceptedUid) return liveInterceptedUid;
+  // Utility: Resolve Asset UID from URL, intercepted requests, or API
+  async function resolveAssetUid() {
+    if (detectedAssetUid) return detectedAssetUid;
 
-    const hashMatch = window.location.hash.match(/forms\/([a-zA-Z0-9_-]+)/);
-    if (hashMatch) return hashMatch[1];
+    // Check URL: e.g. /yem/23224/57292
+    const pathMatch = window.location.pathname.match(/\/(\d+)\/?(?:#.*)?$/) || window.location.pathname.match(/\/(\d+)\/#/);
+    const formId = pathMatch ? pathMatch[1] : '';
 
-    const pathMatch = window.location.pathname.match(/(?:forms|assets)\/([a-zA-Z0-9_-]+)/);
-    if (pathMatch) return pathMatch[1];
-
-    const numMatch = window.location.pathname.match(/\/(\d+)\/?(?:#.*)?$/) || window.location.pathname.match(/\/(\d+)\/#/);
-    const formIdFromUrl = numMatch ? numMatch[1] : '';
-
+    // Query /api/v2/assets/?format=json to find the UID
     try {
       const res = await fetch('/api/v2/assets/?format=json', { credentials: 'same-origin' });
       if (res.ok) {
         const data = await res.json();
         const results = data.results || (Array.isArray(data) ? data : []);
-
-        if (formIdFromUrl) {
-          const byId = results.find(a => String(a.id) === formIdFromUrl || (a.uid && a.uid.includes(formIdFromUrl)));
-          if (byId) return byId.uid;
+        if (formId) {
+          const matched = results.find(a => String(a.id) === formId || (a.uid && a.uid.includes(formId)));
+          if (matched) {
+            detectedAssetUid = matched.uid;
+            return detectedAssetUid;
+          }
         }
-
-        const currentTitle = document.title;
-        const byTitle = results.find(a => a.name && currentTitle.includes(a.name));
-        if (byTitle) return byTitle.uid;
-
-        if (results.length > 0) return results[0].uid;
+        if (results.length > 0) {
+          // Match by title
+          const pageTitle = document.title;
+          const byTitle = results.find(a => a.name && pageTitle.includes(a.name));
+          detectedAssetUid = byTitle ? byTitle.uid : results[0].uid;
+          return detectedAssetUid;
+        }
       }
     } catch (err) {
-      console.warn('Asset detection error:', err);
+      console.warn('API discovery error:', err);
+    }
+
+    // Fallback to numeric form ID if available
+    if (formId) {
+      detectedAssetUid = formId;
+      return formId;
     }
 
     return '';
+  }
+
+  function updateStatusBanner(text, isSuccess) {
+    const banner = document.getElementById('moda-connection-banner');
+    if (!banner) return;
+    banner.style.display = 'block';
+    banner.innerText = text;
+    banner.style.background = isSuccess ? '#dcfce7' : '#fee2e2';
+    banner.style.color = isSuccess ? '#166534' : '#991b1b';
+    banner.style.borderColor = isSuccess ? '#86efac' : '#fca5a5';
   }
 
   // Inject Floating Button
@@ -115,23 +126,16 @@
         <div class="moda-modal-header">
           <div class="moda-modal-title">
             <h2>مزامنة وتحديث بيانات MoDa تلقائياً</h2>
-            <span class="moda-badge">مقارنة الموقع مع النسخة النهائية (Final version) ⚡</span>
+            <span class="moda-badge">مقارنة الموقع مع النسخة النهائية (v1.2) ⚡</span>
           </div>
           <button class="moda-close-btn" id="moda-close-btn" title="إغلاق">&times;</button>
         </div>
 
         <!-- Body -->
         <div class="moda-modal-body">
-          <!-- Info Row -->
-          <div class="moda-info-box">
-            <div class="moda-info-item">
-              <strong>المشروع النشط (Asset UID):</strong>
-              <input type="text" id="moda-asset-uid-input" class="moda-input-sm" placeholder="جاري الاكتشاف..." />
-              <button class="moda-btn moda-btn-secondary" id="moda-detect-btn" style="padding: 4px 10px; font-size: 12px;">إعادة فحص 🔄</button>
-            </div>
-            <div class="moda-info-item">
-              <span style="color: #0369a1; font-weight: 600;">⚡ يتم فحص ومطابقة الأجوبة مباشرة بين ما هو مسجل في MoDa وما في ملفك</span>
-            </div>
+          <!-- Live Connection Status Banner -->
+          <div id="moda-connection-banner" style="display: block; padding: 10px 14px; border-radius: 8px; font-size: 13px; font-weight: 600; border: 1px solid #cbd5e1; background: #f1f5f9; color: #334155;">
+            🔍 جاري التحقق من الاتصال بسيرفر MoDa...
           </div>
 
           <!-- Upload Dropzone -->
@@ -139,10 +143,10 @@
             <input type="file" id="moda-file-input" accept=".xlsx, .xls, .csv" style="display: none;" />
             <div class="moda-dropzone-icon">📊</div>
             <h3 id="moda-file-label">اسحب وأفلت ملف الإكسل هنا، أو انقر لاختياره</h3>
-            <p>سيتم قراءة شيت (Final version) فوراً ومطابقة كل ID مع بيانات الموقع الحالية لاستخراج الأجوبة المعدلة</p>
+            <p>سيتم قراءة شيت (Final version) فوراً ومطابقة كل ID مع بيانات الموقع الحالية لاستخراج الأجوبة المعدلة فقط</p>
           </div>
 
-          <!-- Sheet Selection Row (Only shows target sheet) -->
+          <!-- Sheet Selection Row -->
           <div class="moda-sheet-select-row" id="moda-sheet-row" style="display: none;">
             <div style="display: flex; align-items: center; gap: 8px; flex: 1;">
               <strong>الشيت المعتمد (الأجوبة الجديدة):</strong>
@@ -153,7 +157,7 @@
 
           <!-- Fetching Status Alert -->
           <div id="moda-live-status-alert" style="display: none; background: #e0f2fe; border: 1px solid #7dd3fc; color: #0369a1; padding: 12px 16px; border-radius: 8px; font-size: 13px; font-weight: 600;">
-            جاري جلب الأجوبة الحالية من سيرفر MoDa للمقارنة...
+            ⏳ جاري فحص ومقارنة البيانات مع الموقع...
           </div>
 
           <!-- Stats Grid -->
@@ -236,7 +240,6 @@
 
     document.body.appendChild(overlay);
 
-    // Event listeners
     document.getElementById('moda-close-btn').addEventListener('click', closeModal);
     document.getElementById('moda-cancel-btn').addEventListener('click', closeModal);
 
@@ -264,16 +267,6 @@
       }
     });
 
-    document.getElementById('moda-detect-btn').addEventListener('click', async () => {
-      const uid = await detectAssetUid();
-      if (uid) {
-        detectedAssetUid = uid;
-        document.getElementById('moda-asset-uid-input').value = uid;
-      } else {
-        alert('يرجى التأكد من أنك فاتح صفحة الجدول في MoDa، أو أدخل Asset UID يدوياً.');
-      }
-    });
-
     document.getElementById('moda-final-sheet').addEventListener('change', () => {
       if (loadedWorkbook) processLiveComparison();
     });
@@ -296,10 +289,11 @@
     const overlay = document.getElementById('moda-modal-overlay');
     overlay.classList.add('active');
 
-    detectedAssetUid = await detectAssetUid();
-    const uidInput = document.getElementById('moda-asset-uid-input');
-    if (detectedAssetUid) {
-      uidInput.value = detectedAssetUid;
+    const uid = await resolveAssetUid();
+    if (uid) {
+      updateStatusBanner(`🟢 متصل بسيرفر MoDa بنجاح (معرف النموذج: ${uid})`, true);
+    } else {
+      updateStatusBanner(`⚠️ جاري اكتشاف النموذج... يرجى التأكد من فتح صفحة الجدول (Table)`, false);
     }
   }
 
@@ -342,7 +336,6 @@
       finalSelect.innerHTML += `<option value="${name}">${name}</option>`;
     });
 
-    // Auto-select 'Final version' or first matching
     if (wb.SheetNames.includes('Final version')) finalSelect.value = 'Final version';
     else if (wb.SheetNames.includes('Compare_02')) finalSelect.value = 'Compare_02';
 
@@ -358,7 +351,7 @@
 
     for (let i = 0; i < ids.length; i += batchSize) {
       const batchIds = ids.slice(i, i + batchSize).map(Number);
-      alertBox.innerText = `⏳ جاري فحص وجلب الأجوبة المسجلة حالياً في MoDa (${Math.min(i + batchSize, ids.length)} من ${ids.length} زيارة)...`;
+      alertBox.innerText = `⏳ جاري فحص ومطابقة الأجوبة من سيرفر MoDa (${Math.min(i + batchSize, ids.length)} من ${ids.length} زيارة)...`;
 
       try {
         const queryParam = encodeURIComponent(JSON.stringify({ _id: { $in: batchIds } }));
@@ -388,15 +381,10 @@
   async function processLiveComparison() {
     if (!loadedWorkbook) return;
 
-    let assetUid = (document.getElementById('moda-asset-uid-input').value || '').trim();
+    let assetUid = await resolveAssetUid();
     if (!assetUid) {
-      assetUid = await detectAssetUid();
-      if (assetUid) document.getElementById('moda-asset-uid-input').value = assetUid;
-    }
-
-    if (!assetUid) {
-      alert('لم يتم العثور على Asset UID للمشروع. يرجى إدخاله في الحقل بالأعلى.');
-      document.getElementById('moda-asset-uid-input').focus();
+      updateStatusBanner('❌ لم يتم التعرف على معرّف النموذج في الموقع. يرجى إعادة تحميل صفحة الجدول (F5)', false);
+      alert('لم يتمكن السكريبت من تحديد معرّف النموذج في MoDa. تأكد من أنك فاتح صفحة الجدول واعمل تحديث للصفحة.');
       return;
     }
 
@@ -453,7 +441,6 @@
       '_notes', '_status', '_submitted_by', '__version__', '_tags', '_index', 'instanceid'
     ]);
 
-    // Extract all IDs from Excel
     const excelIds = [];
     for (let i = dataStartIndex; i < finalRows.length; i++) {
       const val = finalRows[i][idColIdx];
@@ -465,9 +452,16 @@
     // Fetch Live submissions directly from MoDa
     const origLiveMap = await fetchLiveMoDaSubmissions(assetUid, excelIds);
 
+    if (origLiveMap.size === 0) {
+      updateStatusBanner(`❌ فشل جلب البيانات من الموقع عبر المعرف (${assetUid}). يرجى التحقق من اتصالك بالجلسة.`, false);
+      alert('تعذر جلب سجلات الموقع من خادم MoDa. تأكد من أن حسابك مسجل دخوله وصلاحياتك سارية.');
+      return;
+    }
+
     const sourceNote = document.getElementById('moda-source-badge-note');
     sourceNote.style.display = 'block';
-    sourceNote.innerHTML = `✅ المقارنة المباشرة: تم مطابقة (${origLiveMap.size}) زيارة مسجلة في سيرفر MoDa مع شيت (${finalSheetName})`;
+    sourceNote.innerHTML = `✅ المقارنة المباشرة: تم فحص ومطابقة (${origLiveMap.size}) زيارة مسجلة في سيرفر MoDa مع شيت (${finalSheetName})`;
+    updateStatusBanner(`🟢 تم الاتصال ومطابقة (${origLiveMap.size}) زيارة مباشرة من سيرفر MoDa`, true);
 
     parsedDiffs = [];
     let totalRows = 0;
@@ -641,12 +635,10 @@
 
   // Execute Batch Updates
   async function startBatchUpdate() {
-    const assetUidInput = document.getElementById('moda-asset-uid-input');
-    const assetUid = (assetUidInput.value || '').trim();
+    const assetUid = await resolveAssetUid();
 
     if (!assetUid) {
-      alert('يرجى تحديد أو إدخال Asset UID للمشروع أولاً!');
-      assetUidInput.focus();
+      alert('يرجى التأكد من معرّف المشروع أولاً!');
       return;
     }
 
