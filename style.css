@@ -48,23 +48,6 @@
   flex-shrink: 0;
 }
 
-/* Header Action Button (if injected into navbar) */
-.moda-header-btn {
-  background: #0072ce !important;
-  color: #fff !important;
-  padding: 6px 14px !important;
-  border-radius: 6px !important;
-  font-weight: bold !important;
-  font-size: 13px !important;
-  cursor: pointer !important;
-  margin-left: 8px !important;
-  margin-right: 8px !important;
-  display: inline-flex !important;
-  align-items: center !important;
-  gap: 6px !important;
-  border: none !important;
-}
-
 /* Modal Overlay */
 #moda-modal-overlay {
   position: fixed;
@@ -92,9 +75,9 @@
 #moda-modal-content {
   background: var(--moda-card-bg);
   width: 100%;
-  max-width: 1050px;
-  height: 90vh;
-  max-height: 850px;
+  max-width: 1100px;
+  height: 92vh;
+  max-height: 880px;
   border-radius: 16px;
   box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.25);
   display: flex;
@@ -117,7 +100,7 @@
 
 /* Modal Header */
 .moda-modal-header {
-  padding: 18px 24px;
+  padding: 16px 24px;
   background: #f8fafc;
   border-bottom: 1px solid var(--moda-border);
   display: flex;
@@ -141,20 +124,21 @@
 .moda-badge {
   background: #e0f2fe;
   color: #0369a1;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
-  padding: 4px 8px;
+  padding: 4px 10px;
   border-radius: 6px;
+  border: 1px solid #bae6fd;
 }
 
 .moda-close-btn {
   background: none;
   border: none;
-  font-size: 22px;
+  font-size: 24px;
   cursor: pointer;
   color: var(--moda-text-muted);
-  width: 34px;
-  height: 34px;
+  width: 36px;
+  height: 36px;
   border-radius: 8px;
   display: flex;
   align-items: center;
@@ -163,21 +147,21 @@
 }
 
 .moda-close-btn:hover {
-  background: #e2e8f0;
+  background: #fee2e2;
   color: var(--moda-danger);
 }
 
 /* Modal Body */
 .moda-modal-body {
   flex: 1;
-  padding: 24px;
+  padding: 20px 24px;
   overflow-y: auto;
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: 16px;
 }
 
-/* Config & Form Info Row */
+/* Info Row */
 .moda-info-box {
   background: #f1f5f9;
   border: 1px solid #cbd5e1;
@@ -198,18 +182,13 @@
   color: var(--moda-text-dark);
 }
 
-.moda-info-item strong {
-  color: #334155;
-}
-
 .moda-input-sm {
-  padding: 6px 10px;
+  padding: 6px 12px;
   border: 1px solid #cbd5e1;
   border-radius: 6px;
   font-size: 13px;
-  font-family: monospace;
   background: #fff;
-  width: 200px;
+  font-family: inherit;
 }
 
 /* Dropzone */
@@ -217,7 +196,7 @@
   border: 2px dashed #93c5fd;
   background: #eff6ff;
   border-radius: 12px;
-  padding: 30px;
+  padding: 24px;
   text-align: center;
   cursor: pointer;
   transition: all 0.2s;
@@ -230,12 +209,12 @@
 }
 
 .moda-dropzone-icon {
-  font-size: 40px;
-  margin-bottom: 8px;
+  font-size: 36px;
+  margin-bottom: 6px;
 }
 
 .moda-dropzone h3 {
-  margin: 0 0 6px 0;
+  margin: 0 0 4px 0;
   font-size: 16px;
   color: #1e3a8a;
   font-weight: 600;
@@ -243,11 +222,11 @@
 
 .moda-dropzone p {
   margin: 0;
-  font-size: 13px;
+  font-size: 12px;
   color: #3b82f6;
 }
 
-/* Sheet Selection & Stats */
+/* Sheet Selection Row */
 .moda-sheet-select-row {
   display: flex;
   align-items: center;
@@ -255,20 +234,21 @@
   background: #fff;
   border: 1px solid var(--moda-border);
   border-radius: 10px;
-  padding: 14px 18px;
+  padding: 12px 18px;
 }
 
+/* Stats Cards */
 .moda-stats-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-  gap: 14px;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 12px;
 }
 
 .moda-stat-card {
   background: #ffffff;
   border: 1px solid var(--moda-border);
   border-radius: 10px;
-  padding: 14px;
+  padding: 12px 16px;
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -294,14 +274,14 @@
 
 .moda-stat-val.primary { color: var(--moda-primary); }
 .moda-stat-val.success { color: var(--moda-success); }
-.moda-stat-val.warning { color: var(--moda-warning); }
+.moda-stat-val.warning { color: #d97706; }
 
-/* Diff Table Container */
+/* Diff Container */
 .moda-diff-container {
   flex: 1;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 10px;
   min-height: 250px;
 }
 
@@ -314,7 +294,7 @@
 
 .moda-search-input {
   flex: 1;
-  max-width: 320px;
+  max-width: 340px;
   padding: 8px 14px;
   border: 1px solid var(--moda-border);
   border-radius: 8px;
@@ -349,39 +329,77 @@
 }
 
 .moda-diff-table td {
-  padding: 10px 14px;
+  padding: 12px 14px;
   border-bottom: 1px solid var(--moda-border);
   color: var(--moda-text-dark);
   vertical-align: top;
 }
 
 .moda-diff-table tr:hover {
-  background: #f8fafc;
+  background: #fafafa;
 }
 
-.val-old {
+/* Individual Question Change Card */
+.diff-question-card {
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  padding: 8px 12px;
+  margin-bottom: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.diff-question-title {
+  font-weight: 700;
+  font-size: 12px;
+  color: #1e293b;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  direction: ltr;
+  text-align: left;
+}
+
+.diff-values-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 12px;
+  direction: ltr;
+  text-align: left;
+  flex-wrap: wrap;
+}
+
+.val-box {
+  padding: 3px 8px;
+  border-radius: 6px;
+  font-family: monospace;
+  font-size: 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.val-old-box {
   background: #fee2e2;
   color: #991b1b;
-  padding: 2px 6px;
-  border-radius: 4px;
+  border: 1px solid #fecaca;
   text-decoration: line-through;
-  font-family: monospace;
-  font-size: 12px;
 }
 
-.val-new {
+.val-new-box {
   background: #dcfce7;
   color: #166534;
-  padding: 2px 6px;
-  border-radius: 4px;
-  font-weight: 600;
-  font-family: monospace;
-  font-size: 12px;
+  border: 1px solid #bbf7d0;
+  font-weight: 700;
 }
 
-.val-arrow {
-  color: #94a3b8;
-  margin: 0 6px;
+.val-arrow-icon {
+  color: #0284c7;
+  font-weight: bold;
+  font-size: 14px;
 }
 
 /* Progress Section */
@@ -419,7 +437,7 @@
 }
 
 .moda-live-log {
-  max-height: 100px;
+  max-height: 110px;
   overflow-y: auto;
   background: #0f172a;
   color: #38bdf8;
@@ -434,7 +452,7 @@
 
 /* Modal Footer */
 .moda-modal-footer {
-  padding: 16px 24px;
+  padding: 14px 24px;
   background: #f8fafc;
   border-top: 1px solid var(--moda-border);
   display: flex;
@@ -443,7 +461,7 @@
 }
 
 .moda-btn {
-  padding: 10px 22px;
+  padding: 9px 20px;
   border-radius: 8px;
   font-size: 14px;
   font-weight: 600;
@@ -485,8 +503,4 @@
 .moda-btn-danger {
   background: #ef4444;
   color: #fff;
-}
-
-.moda-btn-danger:hover {
-  background: #dc2626;
 }

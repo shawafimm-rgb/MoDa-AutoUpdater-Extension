@@ -10,7 +10,7 @@
   if (window.__MODA_UPDATER_LOADED__) return;
   window.__MODA_UPDATER_LOADED__ = true;
 
-  console.log('🚀 MoDa Data Batch Updater v1.1.0 loaded.');
+  console.log('🚀 MoDa Data Batch Updater v1.1.2 loaded.');
 
   // Global State
   let detectedAssetUid = '';
@@ -51,18 +51,15 @@
   async function detectAssetUid() {
     if (liveInterceptedUid) return liveInterceptedUid;
 
-    // 1. Check URL patterns: /yem/23224/57292 or #/forms/aXYZ...
     const hashMatch = window.location.hash.match(/forms\/([a-zA-Z0-9_-]+)/);
     if (hashMatch) return hashMatch[1];
 
     const pathMatch = window.location.pathname.match(/(?:forms|assets)\/([a-zA-Z0-9_-]+)/);
     if (pathMatch) return pathMatch[1];
 
-    // Check numeric ID in path e.g. /yem/23224/57292
     const numMatch = window.location.pathname.match(/\/(\d+)\/?(?:#.*)?$/) || window.location.pathname.match(/\/(\d+)\/#/);
     const formIdFromUrl = numMatch ? numMatch[1] : '';
 
-    // 2. Query MoDa API assets list
     try {
       const res = await fetch('/api/v2/assets/?format=json', { credentials: 'same-origin' });
       if (res.ok) {
@@ -74,12 +71,10 @@
           if (byId) return byId.uid;
         }
 
-        // Match by title in document
         const currentTitle = document.title;
         const byTitle = results.find(a => a.name && currentTitle.includes(a.name));
         if (byTitle) return byTitle.uid;
 
-        // Fallback to first if only one
         if (results.length > 0) return results[0].uid;
       }
     } catch (err) {
@@ -120,7 +115,7 @@
         <div class="moda-modal-header">
           <div class="moda-modal-title">
             <h2>مزامنة وتحديث بيانات MoDa تلقائياً</h2>
-            <span class="moda-badge">المقارنة الحية مع المنصة ⚡</span>
+            <span class="moda-badge">المقارنة الذكية مع المنصة ⚡</span>
           </div>
           <button class="moda-close-btn" id="moda-close-btn" title="إغلاق">&times;</button>
         </div>
@@ -148,7 +143,7 @@
             <input type="file" id="moda-file-input" accept=".xlsx, .xls, .csv" style="display: none;" />
             <div class="moda-dropzone-icon">📊</div>
             <h3 id="moda-file-label">اسحب وأفلت ملف الإكسل هنا، أو انقر لاختياره</h3>
-            <p>يدعم أي ملف إكسل يحتوي على عمود المعرف _id؛ يقوم بمطابقة كل ID مع بيانات المنصة مباشرة وجلب الفروقات</p>
+            <p>يدعم أي ملف إكسل يحتوي على عمود المعرف _id؛ سيتم فحص ومقارنة الأجوبة في المنصة لتحديثها</p>
           </div>
 
           <!-- Sheet Selection Row -->
@@ -180,7 +175,7 @@
               <span class="moda-stat-val primary" id="moda-stat-changed-visits">0</span>
             </div>
             <div class="moda-stat-card">
-              <span class="moda-stat-title">إجمالي الأسئلة والأجوبة المعدلة</span>
+              <span class="moda-stat-title">إجمالي الأجوبة المختلفة في الأسئلة</span>
               <span class="moda-stat-val warning" id="moda-stat-changed-fields">0</span>
             </div>
             <div class="moda-stat-card">
@@ -188,6 +183,9 @@
               <span class="moda-stat-val success" id="moda-stat-selected">0</span>
             </div>
           </div>
+
+          <!-- Comparison Source Note -->
+          <div id="moda-source-badge-note" style="display: none; font-size: 12px; font-weight: 600; color: #0284c7; padding: 4px 8px;"></div>
 
           <!-- Diff Container -->
           <div class="moda-diff-container" id="moda-diff-container" style="display: none;">
@@ -208,7 +206,7 @@
                     <th style="width: 40px; text-align: center;">تطبيق</th>
                     <th style="width: 140px;">رقم الزيارة (ID)</th>
                     <th style="width: 110px;">الأسئلة المختلفة</th>
-                    <th>مقارنة الأجوبة (المسجل حالياً في MoDa ⬅ الجديد في الإكسل)</th>
+                    <th>الأجوبة التي سيتم تعديلها (الجواب الحالي بالمنصة ⬅ الجواب الجديد بالإكسل)</th>
                   </tr>
                 </thead>
                 <tbody id="moda-diff-tbody"></tbody>
@@ -373,7 +371,7 @@
 
     for (let i = 0; i < ids.length; i += batchSize) {
       const batchIds = ids.slice(i, i + batchSize).map(Number);
-      alertBox.innerText = `⏳ جاري جلب السجلات الحالية من MoDa للمقارنة (${Math.min(i + batchSize, ids.length)} من ${ids.length})...`;
+      alertBox.innerText = `⏳ جاري جلب السجلات الحالية من قاعدة بيانات MoDa للمقارنة (${Math.min(i + batchSize, ids.length)} من ${ids.length})...`;
 
       try {
         const queryParam = encodeURIComponent(JSON.stringify({ _id: { $in: batchIds } }));
@@ -397,7 +395,7 @@
     return liveMap;
   }
 
-  // Main Comparison Logic (Live MoDa vs Excel OR Sheet vs Sheet)
+  // Main Comparison Logic
   async function processWorkbookComparison() {
     if (!loadedWorkbook) return;
 
@@ -455,7 +453,6 @@
       '_notes', '_status', '_submitted_by', '__version__', '_tags', '_index', 'instanceid'
     ]);
 
-    // Extract all IDs from Excel
     const excelIds = [];
     for (let i = dataStartIndex; i < finalRows.length; i++) {
       const val = finalRows[i][idColIdx];
@@ -464,17 +461,19 @@
       }
     }
 
-    // Determine Original Source: Live MoDa or Another Sheet
     let origLiveMap = new Map();
     let origSheetMap = new Map();
 
     const assetUid = (document.getElementById('moda-asset-uid-input').value || '').trim();
+    const sourceNote = document.getElementById('moda-source-badge-note');
 
     if (compareMode === 'live' && assetUid) {
-      // Live comparison with MoDa server
       origLiveMap = await fetchLiveMoDaSubmissions(assetUid, excelIds);
+      if (origLiveMap.size > 0) {
+        sourceNote.style.display = 'block';
+        sourceNote.innerHTML = `✅ المصدر: تم جلب ومطابقة (${origLiveMap.size}) زيارة مباشرة من سيرفر MoDa الحية`;
+      }
     } else {
-      // Sheet vs Sheet comparison
       const origSheetName = document.getElementById('moda-orig-sheet').value;
       const origSheet = loadedWorkbook.Sheets[origSheetName];
       if (origSheet) {
@@ -486,6 +485,8 @@
           }
         }
       }
+      sourceNote.style.display = 'block';
+      sourceNote.innerHTML = `📑 المصدر: مقارنة شيت (${finalSheetName}) مع شيت (${origSheetName}) في ملف الإكسل`;
     }
 
     parsedDiffs = [];
@@ -501,7 +502,6 @@
       const idStr = String(idVal).trim();
       const changes = [];
 
-      // Check differences against chosen source
       if (compareMode === 'live' && origLiveMap.size > 0) {
         const liveSub = origLiveMap.get(idStr);
         if (liveSub) {
@@ -511,7 +511,6 @@
             if (!xmlKey || ignoreColumns.has(xmlKey.toLowerCase())) continue;
 
             const valFinal = rowFinal[c];
-            // In live sub, property can be xmlKey or full xpath e.g. group/xmlKey
             let valLive = liveSub[xmlKey];
             if (valLive === undefined) {
               const matchedKey = Object.keys(liveSub).find(k => k.endsWith('/' + xmlKey));
@@ -534,7 +533,6 @@
           }
         }
       } else {
-        // Fallback or Sheet mode
         const rowOrig = origSheetMap.get(idStr);
         for (let c = 0; c < headersXml.length; c++) {
           const xmlKey = String(headersXml[c] || '').trim();
@@ -569,7 +567,6 @@
       }
     }
 
-    // Update Stats Display
     document.getElementById('moda-stats-grid').style.display = 'grid';
     document.getElementById('moda-diff-container').style.display = 'flex';
 
@@ -590,7 +587,7 @@
     }
   }
 
-  // Render Diff Table
+  // Render Diff Table with clear cards and correct text direction
   function renderDiffTable() {
     const tbody = document.getElementById('moda-diff-tbody');
     const searchTerm = (document.getElementById('moda-diff-search').value || '').trim().toLowerCase();
@@ -611,24 +608,32 @@
     filtered.forEach((diffItem) => {
       const tr = document.createElement('tr');
 
+      // Build isolated LTR question cards to prevent Bidi inversion
       const previewHtml = diffItem.changes.slice(0, 3).map(c => `
-        <div style="margin-bottom: 4px; font-size: 12px;">
-          <strong>${c.label || c.xml}:</strong> 
-          <span class="val-old" title="القيمة في MoDa">${c.oldVal}</span>
-          <span class="val-arrow">➔</span>
-          <span class="val-new" title="القيمة في ملف الإكسل">${c.newVal}</span>
+        <div class="diff-question-card">
+          <div class="diff-question-title">
+            <span>❓ ${c.label}</span>
+            <span style="font-weight: normal; color: #64748b; font-family: monospace;">(${c.xml})</span>
+          </div>
+          <div class="diff-values-row">
+            <span style="font-size: 11px; color: #991b1b; font-weight: 600;">الجواب في MoDa:</span>
+            <span class="val-box val-old-box" title="الجواب الحالي">${c.oldVal}</span>
+            <span class="val-arrow-icon">➔</span>
+            <span style="font-size: 11px; color: #166534; font-weight: 600;">الجواب الجديد:</span>
+            <span class="val-box val-new-box" title="الجواب الجديد">${c.newVal}</span>
+          </div>
         </div>
       `).join('');
 
       const moreCount = diffItem.changes.length - 3;
-      const moreHtml = moreCount > 0 ? `<div style="font-size: 11px; color: #0284c7; font-weight:600;">+ ${moreCount} أسئلة مختلفة أخرى...</div>` : '';
+      const moreHtml = moreCount > 0 ? `<div style="font-size: 11px; color: #0284c7; font-weight: 600; padding: 4px;">+ ${moreCount} أسئلة مختلفة أخرى...</div>` : '';
 
       tr.innerHTML = `
         <td style="text-align: center;">
           <input type="checkbox" class="moda-row-checkbox" data-id="${diffItem.id}" ${diffItem.selected ? 'checked' : ''} />
         </td>
         <td>
-          <strong style="color: #0369a1; font-family: monospace; font-size: 13px;">${diffItem.id}</strong>
+          <strong style="color: #0369a1; font-family: monospace; font-size: 14px;">${diffItem.id}</strong>
         </td>
         <td>
           <span class="moda-badge">${diffItem.changes.length} أسئلة</span>
@@ -681,7 +686,7 @@
     logBox.scrollTop = logBox.scrollHeight;
   }
 
-  // Execute Batch Updates via KoboToolbox / MoDa PATCH API
+  // Execute Batch Updates
   async function startBatchUpdate() {
     const assetUidInput = document.getElementById('moda-asset-uid-input');
     const assetUid = (assetUidInput.value || '').trim();
@@ -699,7 +704,7 @@
     }
 
     const csrfToken = getCsrfToken();
-    if (!confirm(`هل أنت متأكد من تطبيق التعديلات على ${selectedItems.length} زيارة في MoDa مباشرة؟`)) {
+    if (!confirm(`هل أنت متأكد من تطبيق تعديل الأجوبة على ${selectedItems.length} زيارة في MoDa مباشرة؟`)) {
       return;
     }
 
@@ -714,7 +719,7 @@
     const percentTxt = document.getElementById('moda-progress-percent');
     const statusLabel = document.getElementById('moda-progress-label');
 
-    logMessage(`🚀 بدء عملية التحديث لـ ${selectedItems.length} زيارة في المشروع (${assetUid})...`);
+    logMessage(`🚀 بدء عملية تحديث الأجوبة لـ ${selectedItems.length} زيارة في المشروع (${assetUid})...`);
 
     let successCount = 0;
     let failCount = 0;
@@ -761,7 +766,7 @@
 
         if (res.ok) {
           successCount++;
-          logMessage(`✅ [نجاح] الزيارة ID: ${item.id} تم تحديث (${item.changes.length}) أسئلة.`);
+          logMessage(`✅ [نجاح] الزيارة ID: ${item.id} تم تحديث أجوبة (${item.changes.length}) أسئلة.`);
         } else {
           const errText = await res.text();
           failCount++;
