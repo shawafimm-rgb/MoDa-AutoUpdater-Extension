@@ -1,13 +1,14 @@
 /**
  * MoDa & Kobo Dynamic Data Batch Updater
- * Exclusively compares live data from MoDa against the 'Final version' sheet in Excel,
- * and patches answers directly via KoboToolbox API v2.
+ * Dual-Mode Engine:
+ * 1. Local Excel Mode: Compares 'Orginal Version' vs 'Final version' (Zero server requests, ultra fast).
+ * 2. Live Server Mode: Queries MoDa database for all IDs in the file and compares against 'Final version'.
  */
 
 (function () {
   'use strict';
 
-  console.log('🚀 MoDa Data Batch Updater v1.2.0 loaded.');
+  console.log('🚀 MoDa Data Batch Updater v1.3.0 (Dual-Mode) loaded.');
 
   // Global State
   let detectedAssetUid = '';
@@ -17,7 +18,7 @@
   let isUpdating = false;
   let abortRequested = false;
 
-  // 1. Intercept network requests to capture the exact API URL used by MoDa table
+  // Intercept network requests to capture Asset UID automatically
   const origFetch = window.fetch;
   window.fetch = async function (...args) {
     try {
@@ -27,7 +28,7 @@
         if (m && m[1]) {
           detectedAssetUid = m[1];
           interceptedDataUrl = url;
-          updateStatusBanner(`🟢 تم الاتصال بسيرفر MoDa تلقائياً (المعرف: ${detectedAssetUid})`, true);
+          updateStatusBanner(`🟢 متصل بسيرفر MoDa (معرف النموذج: ${detectedAssetUid})`, true);
         }
       }
     } catch (e) {}
@@ -43,15 +44,13 @@
     return '';
   }
 
-  // Utility: Resolve Asset UID from URL, intercepted requests, or API
+  // Utility: Resolve Asset UID
   async function resolveAssetUid() {
     if (detectedAssetUid) return detectedAssetUid;
 
-    // Check URL: e.g. /yem/23224/57292
     const pathMatch = window.location.pathname.match(/\/(\d+)\/?(?:#.*)?$/) || window.location.pathname.match(/\/(\d+)\/#/);
     const formId = pathMatch ? pathMatch[1] : '';
 
-    // Query /api/v2/assets/?format=json to find the UID
     try {
       const res = await fetch('/api/v2/assets/?format=json', { credentials: 'same-origin' });
       if (res.ok) {
@@ -65,7 +64,6 @@
           }
         }
         if (results.length > 0) {
-          // Match by title
           const pageTitle = document.title;
           const byTitle = results.find(a => a.name && pageTitle.includes(a.name));
           detectedAssetUid = byTitle ? byTitle.uid : results[0].uid;
@@ -73,10 +71,9 @@
         }
       }
     } catch (err) {
-      console.warn('API discovery error:', err);
+      console.warn('Asset detection error:', err);
     }
 
-    // Fallback to numeric form ID if available
     if (formId) {
       detectedAssetUid = formId;
       return formId;
@@ -126,16 +123,25 @@
         <div class="moda-modal-header">
           <div class="moda-modal-title">
             <h2>مزامنة وتحديث بيانات MoDa تلقائياً</h2>
-            <span class="moda-badge">مقارنة الموقع مع النسخة النهائية (v1.2) ⚡</span>
+            <span class="moda-badge">الإصدار المزدوج الذكي ⚡ v1.3</span>
           </div>
           <button class="moda-close-btn" id="moda-close-btn" title="إغلاق">&times;</button>
         </div>
 
         <!-- Body -->
         <div class="moda-modal-body">
-          <!-- Live Connection Status Banner -->
-          <div id="moda-connection-banner" style="display: block; padding: 10px 14px; border-radius: 8px; font-size: 13px; font-weight: 600; border: 1px solid #cbd5e1; background: #f1f5f9; color: #334155;">
-            🔍 جاري التحقق من الاتصال بسيرفر MoDa...
+          <!-- Connection / Mode Selector Banner -->
+          <div style="background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 10px; padding: 12px 16px; display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap;">
+            <div style="display: flex; align-items: center; gap: 8px;">
+              <strong>🎯 طريقة المقارنة:</strong>
+              <select id="moda-comparison-mode" class="moda-input-sm" style="font-weight: 700; width: auto; background: #fff; cursor: pointer;">
+                <option value="local" selected>📑 مقارنة سريعة مع النسخة الأصلية بالإكسل (بدون استنزاف السيرفر)</option>
+                <option value="server">🌐 استعلام مباشر من قاعدة بيانات المنصة (MoDa Server)</option>
+              </select>
+            </div>
+            <div id="moda-connection-banner" style="font-size: 12px; font-weight: 600; color: #0369a1;">
+              ⚡ وضع المقارنة المحلية نشط (صفر استهلاك للسيرفر)
+            </div>
           </div>
 
           <!-- Upload Dropzone -->
@@ -143,21 +149,25 @@
             <input type="file" id="moda-file-input" accept=".xlsx, .xls, .csv" style="display: none;" />
             <div class="moda-dropzone-icon">📊</div>
             <h3 id="moda-file-label">اسحب وأفلت ملف الإكسل هنا، أو انقر لاختياره</h3>
-            <p>سيتم قراءة شيت (Final version) فوراً ومطابقة كل ID مع بيانات الموقع الحالية لاستخراج الأجوبة المعدلة فقط</p>
+            <p id="moda-dropzone-desc">المقارنة تتم محلياً بين شيت النسخة النهائية والنسخة الأصلية بالملف في ثانية واحدة</p>
           </div>
 
           <!-- Sheet Selection Row -->
           <div class="moda-sheet-select-row" id="moda-sheet-row" style="display: none;">
             <div style="display: flex; align-items: center; gap: 8px; flex: 1;">
-              <strong>الشيت المعتمد (الأجوبة الجديدة):</strong>
+              <strong>شيت الأجوبة الجديدة:</strong>
               <select id="moda-final-sheet" class="moda-input-sm" style="width: auto; font-weight: 600;"></select>
+            </div>
+            <div id="moda-orig-sheet-box" style="display: flex; align-items: center; gap: 8px; flex: 1;">
+              <strong>شيت النسخة الأصلية:</strong>
+              <select id="moda-orig-sheet" class="moda-input-sm" style="width: auto; font-weight: 600;"></select>
             </div>
             <button class="moda-btn moda-btn-secondary" id="moda-reanalyze-btn">إعادة المقارنة 🔍</button>
           </div>
 
           <!-- Fetching Status Alert -->
           <div id="moda-live-status-alert" style="display: none; background: #e0f2fe; border: 1px solid #7dd3fc; color: #0369a1; padding: 12px 16px; border-radius: 8px; font-size: 13px; font-weight: 600;">
-            ⏳ جاري فحص ومقارنة البيانات مع الموقع...
+            ⏳ جاري الاستعلام من قاعدة بيانات MoDa...
           </div>
 
           <!-- Stats Grid -->
@@ -167,7 +177,7 @@
               <span class="moda-stat-val" id="moda-stat-total">0</span>
             </div>
             <div class="moda-stat-card highlight">
-              <span class="moda-stat-title">زيارات تختلف عن الموقع (ستُعدل)</span>
+              <span class="moda-stat-title">زيارات طرأ عليها تعديل (ستُرسل)</span>
               <span class="moda-stat-val primary" id="moda-stat-changed-visits">0</span>
             </div>
             <div class="moda-stat-card">
@@ -181,7 +191,7 @@
           </div>
 
           <!-- Comparison Source Note -->
-          <div id="moda-source-badge-note" style="display: none; font-size: 13px; font-weight: 600; color: #047857; background: #d1fae5; border: 1px solid #a7f3d0; padding: 8px 12px; border-radius: 6px;"></div>
+          <div id="moda-source-badge-note" style="display: none; font-size: 13px; font-weight: 600; padding: 8px 12px; border-radius: 6px;"></div>
 
           <!-- Diff Container -->
           <div class="moda-diff-container" id="moda-diff-container" style="display: none;">
@@ -202,7 +212,7 @@
                     <th style="width: 40px; text-align: center;">تطبيق</th>
                     <th style="width: 140px;">رقم الزيارة (ID)</th>
                     <th style="width: 110px;">الأسئلة المختلفة</th>
-                    <th>الأجوبة التي سيتم تعديلها (الجواب الحالي بالمنصة ⬅ الجواب الجديد بالإكسل)</th>
+                    <th>الأجوبة التي سيتم تعديلها (الجواب الأصلي ⬅ الجواب الجديد بالإكسل)</th>
                   </tr>
                 </thead>
                 <tbody id="moda-diff-tbody"></tbody>
@@ -267,12 +277,27 @@
       }
     });
 
+    document.getElementById('moda-comparison-mode').addEventListener('change', (e) => {
+      const mode = e.target.value;
+      const isLocal = mode === 'local';
+      document.getElementById('moda-orig-sheet-box').style.display = isLocal ? 'flex' : 'none';
+      document.getElementById('moda-dropzone-desc').innerText = isLocal
+        ? 'المقارنة تتم محلياً بين شيت النسخة النهائية والنسخة الأصلية بالملف في ثانية واحدة (بدون سيرفر)'
+        : 'سيتم الاستعلام من قاعدة بيانات سيرفر MoDa ومطابقتها مع شيت النسخة النهائية';
+
+      if (loadedWorkbook) executeComparison();
+    });
+
     document.getElementById('moda-final-sheet').addEventListener('change', () => {
-      if (loadedWorkbook) processLiveComparison();
+      if (loadedWorkbook) executeComparison();
+    });
+
+    document.getElementById('moda-orig-sheet').addEventListener('change', () => {
+      if (loadedWorkbook) executeComparison();
     });
 
     document.getElementById('moda-reanalyze-btn').addEventListener('click', () => {
-      if (loadedWorkbook) processLiveComparison();
+      if (loadedWorkbook) executeComparison();
     });
 
     document.getElementById('moda-diff-search').addEventListener('input', renderDiffTable);
@@ -288,13 +313,7 @@
     createModal();
     const overlay = document.getElementById('moda-modal-overlay');
     overlay.classList.add('active');
-
-    const uid = await resolveAssetUid();
-    if (uid) {
-      updateStatusBanner(`🟢 متصل بسيرفر MoDa بنجاح (معرف النموذج: ${uid})`, true);
-    } else {
-      updateStatusBanner(`⚠️ جاري اكتشاف النموذج... يرجى التأكد من فتح صفحة الجدول (Table)`, false);
-    }
+    resolveAssetUid();
   }
 
   function closeModal() {
@@ -322,7 +341,7 @@
       }
       loadedWorkbook = XLSX.read(data, { type: 'array' });
       setupSheetOptions(loadedWorkbook);
-      processLiveComparison();
+      executeComparison();
     };
     reader.readAsArrayBuffer(file);
   }
@@ -330,14 +349,21 @@
   function setupSheetOptions(wb) {
     const sheetRow = document.getElementById('moda-sheet-row');
     const finalSelect = document.getElementById('moda-final-sheet');
+    const origSelect = document.getElementById('moda-orig-sheet');
+
     finalSelect.innerHTML = '';
+    origSelect.innerHTML = '';
 
     wb.SheetNames.forEach(name => {
       finalSelect.innerHTML += `<option value="${name}">${name}</option>`;
+      origSelect.innerHTML += `<option value="${name}">${name}</option>`;
     });
 
     if (wb.SheetNames.includes('Final version')) finalSelect.value = 'Final version';
     else if (wb.SheetNames.includes('Compare_02')) finalSelect.value = 'Compare_02';
+
+    if (wb.SheetNames.includes('Orginal Version')) origSelect.value = 'Orginal Version';
+    else if (wb.SheetNames.includes('Original Version')) origSelect.value = 'Original Version';
 
     sheetRow.style.display = 'flex';
   }
@@ -351,7 +377,7 @@
 
     for (let i = 0; i < ids.length; i += batchSize) {
       const batchIds = ids.slice(i, i + batchSize).map(Number);
-      alertBox.innerText = `⏳ جاري فحص ومطابقة الأجوبة من سيرفر MoDa (${Math.min(i + batchSize, ids.length)} من ${ids.length} زيارة)...`;
+      alertBox.innerText = `⏳ جاري استعلام قاعدة بيانات MoDa (${Math.min(i + batchSize, ids.length)} من ${ids.length} زيارة)...`;
 
       try {
         const queryParam = encodeURIComponent(JSON.stringify({ _id: { $in: batchIds } }));
@@ -365,11 +391,9 @@
           results.forEach(sub => {
             if (sub._id) liveMap.set(String(sub._id).trim(), sub);
           });
-        } else {
-          console.error('Failed to fetch batch from MoDa:', res.status);
         }
       } catch (err) {
-        console.warn('Error fetching live batch:', err);
+        console.warn('Error querying MoDa server:', err);
       }
     }
 
@@ -377,22 +401,16 @@
     return liveMap;
   }
 
-  // Exclusive Comparison: MoDa Live Submissions vs Selected Sheet (Final version)
-  async function processLiveComparison() {
+  // Master Comparison Logic (Supports both Local Mode and Server Mode)
+  async function executeComparison() {
     if (!loadedWorkbook) return;
 
-    let assetUid = await resolveAssetUid();
-    if (!assetUid) {
-      updateStatusBanner('❌ لم يتم التعرف على معرّف النموذج في الموقع. يرجى إعادة تحميل صفحة الجدول (F5)', false);
-      alert('لم يتمكن السكريبت من تحديد معرّف النموذج في MoDa. تأكد من أنك فاتح صفحة الجدول واعمل تحديث للصفحة.');
-      return;
-    }
-
+    const mode = document.getElementById('moda-comparison-mode').value;
     const finalSheetName = document.getElementById('moda-final-sheet').value;
     const finalSheet = loadedWorkbook.Sheets[finalSheetName];
 
     if (!finalSheet) {
-      alert('الشيت المحدد غير موجود!');
+      alert('شيت الأجوبة الجديدة غير موجود!');
       return;
     }
 
@@ -441,27 +459,51 @@
       '_notes', '_status', '_submitted_by', '__version__', '_tags', '_index', 'instanceid'
     ]);
 
-    const excelIds = [];
-    for (let i = dataStartIndex; i < finalRows.length; i++) {
-      const val = finalRows[i][idColIdx];
-      if (val !== null && val !== undefined && String(val).trim() !== '') {
-        excelIds.push(String(val).trim());
-      }
-    }
-
-    // Fetch Live submissions directly from MoDa
-    const origLiveMap = await fetchLiveMoDaSubmissions(assetUid, excelIds);
-
-    if (origLiveMap.size === 0) {
-      updateStatusBanner(`❌ فشل جلب البيانات من الموقع عبر المعرف (${assetUid}). يرجى التحقق من اتصالك بالجلسة.`, false);
-      alert('تعذر جلب سجلات الموقع من خادم MoDa. تأكد من أن حسابك مسجل دخوله وصلاحياتك سارية.');
-      return;
-    }
-
     const sourceNote = document.getElementById('moda-source-badge-note');
-    sourceNote.style.display = 'block';
-    sourceNote.innerHTML = `✅ المقارنة المباشرة: تم فحص ومطابقة (${origLiveMap.size}) زيارة مسجلة في سيرفر MoDa مع شيت (${finalSheetName})`;
-    updateStatusBanner(`🟢 تم الاتصال ومطابقة (${origLiveMap.size}) زيارة مباشرة من سيرفر MoDa`, true);
+    let origLiveMap = new Map();
+    let origSheetMap = new Map();
+
+    if (mode === 'server') {
+      // Server Mode: Query MoDa DB
+      const assetUid = await resolveAssetUid();
+      if (!assetUid) {
+        alert('يرجى التأكد من أنك فاتح صفحة الجدول في MoDa لإتمام الاتصال.');
+        return;
+      }
+
+      const excelIds = [];
+      for (let i = dataStartIndex; i < finalRows.length; i++) {
+        const val = finalRows[i][idColIdx];
+        if (val !== null && val !== undefined && String(val).trim() !== '') {
+          excelIds.push(String(val).trim());
+        }
+      }
+
+      origLiveMap = await fetchLiveMoDaSubmissions(assetUid, excelIds);
+
+      sourceNote.style.display = 'block';
+      sourceNote.style.background = '#d1fae5';
+      sourceNote.style.color = '#065f46';
+      sourceNote.innerHTML = `🌐 المصدر: استعلام مباشر من قاعدة بيانات MoDa (${origLiveMap.size} زيارة مطابقة)`;
+    } else {
+      // Local Mode: Use Original Sheet in Excel (Zero server requests)
+      const origSheetName = document.getElementById('moda-orig-sheet').value;
+      const origSheet = loadedWorkbook.Sheets[origSheetName];
+      if (origSheet) {
+        const origRows = XLSX.utils.sheet_to_json(origSheet, { header: 1, defval: null });
+        for (let i = dataStartIndex; i < origRows.length; i++) {
+          const val = origRows[i][idColIdx];
+          if (val !== null && val !== undefined && String(val).trim() !== '') {
+            origSheetMap.set(String(val).trim(), origRows[i]);
+          }
+        }
+      }
+
+      sourceNote.style.display = 'block';
+      sourceNote.style.background = '#e0f2fe';
+      sourceNote.style.color = '#0369a1';
+      sourceNote.innerHTML = `📑 المصدر: مقارنة محلية مع شيت (${origSheetName}) في ملفك (صفر طلبات للسيرفر)`;
+    }
 
     parsedDiffs = [];
     let totalRows = 0;
@@ -476,28 +518,54 @@
       const idStr = String(idVal).trim();
       const changes = [];
 
-      const liveSub = origLiveMap.get(idStr);
-      if (liveSub) {
+      if (mode === 'server') {
+        const liveSub = origLiveMap.get(idStr);
+        if (liveSub) {
+          for (let c = 0; c < headersXml.length; c++) {
+            const xmlKey = String(headersXml[c] || '').trim();
+            const colLabel = String(headersLabel[c] || xmlKey).trim();
+            if (!xmlKey || ignoreColumns.has(xmlKey.toLowerCase())) continue;
+
+            const valFinal = rowFinal[c];
+            let valLive = liveSub[xmlKey];
+            if (valLive === undefined) {
+              const matchedKey = Object.keys(liveSub).find(k => k.endsWith('/' + xmlKey));
+              if (matchedKey) valLive = liveSub[matchedKey];
+            }
+
+            const strFinal = valFinal === null || valFinal === undefined ? '' : String(valFinal).trim();
+            const strLive = valLive === null || valLive === undefined ? '' : String(valLive).trim();
+
+            if (strFinal !== strLive && !(strFinal === '' && strLive === '')) {
+              changes.push({
+                xml: xmlKey,
+                label: colLabel,
+                oldVal: strLive || '(فارغ بالمنصة)',
+                newVal: strFinal || '(فارغ)',
+                rawNewVal: valFinal
+              });
+              totalChangedFields++;
+            }
+          }
+        }
+      } else {
+        const rowOrig = origSheetMap.get(idStr);
         for (let c = 0; c < headersXml.length; c++) {
           const xmlKey = String(headersXml[c] || '').trim();
           const colLabel = String(headersLabel[c] || xmlKey).trim();
           if (!xmlKey || ignoreColumns.has(xmlKey.toLowerCase())) continue;
 
           const valFinal = rowFinal[c];
-          let valLive = liveSub[xmlKey];
-          if (valLive === undefined) {
-            const matchedKey = Object.keys(liveSub).find(k => k.endsWith('/' + xmlKey));
-            if (matchedKey) valLive = liveSub[matchedKey];
-          }
+          const valOrig = rowOrig ? rowOrig[c] : null;
 
           const strFinal = valFinal === null || valFinal === undefined ? '' : String(valFinal).trim();
-          const strLive = valLive === null || valLive === undefined ? '' : String(valLive).trim();
+          const strOrig = valOrig === null || valOrig === undefined ? '' : String(valOrig).trim();
 
-          if (strFinal !== strLive && !(strFinal === '' && strLive === '')) {
+          if (strFinal !== strOrig && !(strFinal === '' && strOrig === '')) {
             changes.push({
               xml: xmlKey,
               label: colLabel,
-              oldVal: strLive || '(فارغ بالمنصة)',
+              oldVal: strOrig || '(فارغ)',
               newVal: strFinal || '(فارغ)',
               rawNewVal: valFinal
             });
@@ -531,7 +599,7 @@
       confirmBtn.innerHTML = `تأكيد وتطبيق التعديلات (${parsedDiffs.length} زيارة) 🚀`;
     } else {
       confirmBtn.setAttribute('disabled', 'true');
-      confirmBtn.innerHTML = `جميع الأجوبة في المنصة مطابقة تماماً للملف! 🎉`;
+      confirmBtn.innerHTML = `جميع الأجوبة متطابقة تماماً! 🎉`;
     }
   }
 
@@ -563,8 +631,8 @@
             <span style="font-weight: normal; color: #64748b; font-family: monospace;">(${c.xml})</span>
           </div>
           <div class="diff-values-row">
-            <span style="font-size: 11px; color: #991b1b; font-weight: 600;">الجواب في MoDa:</span>
-            <span class="val-box val-old-box" title="الجواب الحالي المسجل">${c.oldVal}</span>
+            <span style="font-size: 11px; color: #991b1b; font-weight: 600;">الجواب الأصلي:</span>
+            <span class="val-box val-old-box" title="الجواب الحالي">${c.oldVal}</span>
             <span class="val-arrow-icon">➔</span>
             <span style="font-size: 11px; color: #166534; font-weight: 600;">الجواب الجديد:</span>
             <span class="val-box val-new-box" title="الجواب الجديد في الإكسل">${c.newVal}</span>
